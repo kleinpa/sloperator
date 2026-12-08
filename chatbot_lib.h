@@ -19,7 +19,7 @@ constexpr int kAudioRate = 16000, kFrameMs = 20,
 // Hann-windowed sinc resampler; low-passes at min(from, to) / 2, unity DC gain.
 inline std::vector<int16_t> Resample(const std::vector<int16_t>& in, int from,
                                      int to) {
-  if (from == to || in.empty()) return in;
+  if (from <= 0 || to <= 0 || from == to || in.empty()) return in;
   const double r = double(to) / from, fc = std::min(1.0, r), W = 16;
   const long n = in.size(), hw = long(W / fc);
   std::vector<int16_t> out(size_t(n * r));
@@ -31,7 +31,7 @@ inline std::vector<int16_t> Resample(const std::vector<int16_t>& in, int from,
       double k = (x ? std::sin(M_PI * x) / (M_PI * x) : 1) * (1 + std::cos(M_PI * x / W));
       acc += in[i] * k, sum += k;
     }
-    out[j] = int16_t(std::clamp(std::lround(acc / sum), -32768L, 32767L));
+    out[j] = sum ? int16_t(std::clamp(std::lround(acc / sum), -32768L, 32767L)) : 0;
   }
   return out;
 }
@@ -39,7 +39,9 @@ inline std::vector<int16_t> Resample(const std::vector<int16_t>& in, int from,
 // Tape-style varispeed: f < 1 is slower *and* deeper, f > 1 chipmunk.
 // f = 16000/22050 recreates the old resampler bug's "derpy" voice.
 inline std::vector<int16_t> Varispeed(const std::vector<int16_t>& v, double f) {
-  return f == 1 ? v : Resample(v, int(std::lround(kAudioRate * f)), kAudioRate);
+  if (f <= 0 || f == 1) return v;
+  int from = int(std::lround(kAudioRate * f));
+  return from > 0 ? Resample(v, from, kAudioRate) : v;
 }
 
 // Scales to `rms`, capped so peaks stay below ~-1 dBFS.
@@ -115,7 +117,8 @@ struct Vad {
     if (!v && buf.empty()) return false;
     buf.insert(buf.end(), s, s + n);
     v ? (voiced++, silent = 0) : silent++;
-    if (silent < p.silence_ms / kFrameMs) return false;
+    bool max_hit = p.max_speech_s > 0 && buf.size() >= size_t(p.max_speech_s * kAudioRate);
+    if (silent < p.silence_ms / kFrameMs && !max_hit) return false;
     bool ok = voiced >= p.min_speech_ms / kFrameMs;
     if (ok) ready = std::move(buf);
     Reset(false);

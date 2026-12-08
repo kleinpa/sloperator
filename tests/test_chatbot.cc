@@ -35,6 +35,8 @@ TEST(Resample, UnityGainAndPassthrough) {
   for (size_t i = 0; i < out.size(); i++) ASSERT_EQ(out[i], 1000) << i;
   auto same = Sine(100, 16000, 440);
   EXPECT_EQ(Resample(same, 16000, 16000), same);
+  EXPECT_EQ(Resample(same, 0, 16000), same);
+  EXPECT_EQ(Resample(same, 16000, -1), same);
 }
 
 TEST(Varispeed, OldBugVoiceIsSlowerAndDeeper) {
@@ -43,6 +45,8 @@ TEST(Varispeed, OldBugVoiceIsSlowerAndDeeper) {
   EXPECT_NEAR(out.size(), 22050u, 2);       // 38% longer
   EXPECT_NEAR(ZeroCrossings(out), 880, 4);  // same cycles, longer time: 440 → ~319 Hz
   EXPECT_EQ(Varispeed(in, 1), in);
+  EXPECT_EQ(Varispeed(in, 0), in);
+  EXPECT_EQ(Varispeed(in, -0.5), in);
 }
 
 TEST(Normalize, HitsTargetRmsWithPeakCap) {
@@ -98,7 +102,9 @@ TEST(CleanSentence, TrimsAndRejectsJunk) {
 
 TEST(Vad, DetectsUtteranceAndDropsBlips) {
   Vad v;
-  v.p = {500, 100, 100};  // 5 silent frames end it; >= 5 voiced frames needed
+  v.p.threshold = 500;
+  v.p.silence_ms = 100;
+  v.p.min_speech_ms = 100;  // 5 silent frames end it; >= 5 voiced frames needed
   auto loud = Sine(kFrameSamples, kAudioRate, 440), quiet = std::vector<int16_t>(kFrameSamples);
   auto feed = [&](auto& f, int n) {
     bool done = false;
@@ -110,6 +116,19 @@ TEST(Vad, DetectsUtteranceAndDropsBlips) {
   EXPECT_FALSE(feed(loud, 6));
   EXPECT_TRUE(feed(quiet, 5));
   EXPECT_EQ(v.ready.size(), size_t(11 * kFrameSamples));  // speech + trailing silence
+}
+
+TEST(Vad, CapsContinuousSpeechAtMaxSpeechS) {
+  Vad v;
+  v.p.threshold = 500;
+  v.p.silence_ms = 600;
+  v.p.min_speech_ms = 100;
+  v.p.max_speech_s = 0.2;  // 10 frames
+  auto loud = Sine(kFrameSamples, kAudioRate, 440);
+  bool done = false;
+  for (int i = 0; i < 10; i++) done |= v.ProcessFrame(loud.data(), loud.size());
+  EXPECT_TRUE(done);
+  EXPECT_EQ(v.ready.size(), size_t(10 * kFrameSamples));
 }
 
 TEST(AudioQueue, FillerPlaysOnlyInGaps) {

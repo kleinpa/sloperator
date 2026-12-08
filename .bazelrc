@@ -1,4 +1,4 @@
-build --cxxopt=-std=c++17 --copt=-Wall --copt=-Wextra
+build --cxxopt=-std=c++17
 # foreign_cc: propagate C++ std and aclocal search path.
 build --action_env=CXXFLAGS=-std=c++17 --action_env=ACLOCAL_PATH
 # Machine-specific overrides (proxy truststore, registry mirror, …).

@@ -5,32 +5,83 @@ load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 
 exports_files(["bot_config.yaml"])
 
-# ── Shared header-only library ────────────────────────────────────────────────
+COPTS = ["-Wall", "-Wextra"]
+
+# ── Pure audio/text/VAD helpers ──────────────────────────────────────────────
 
 cc_library(
     name = "chatbot_lib",
     hdrs = ["chatbot_lib.h"],
+    copts = COPTS,
     visibility = ["//visibility:public"],
 )
 
-# ── Bot core library ─────────────────────────────────────────────────────────
-#
-# All chatbot logic: Wyoming/Ollama helpers, audio cues, Session, BotAudioPort,
-# BotCall, BotAccount, MakeRealServices().  Linked by the binary and the test.
+# ── Config (YAML/JSON) ───────────────────────────────────────────────────────
 
 cc_library(
-    name = "bot_core",
-    srcs = ["bot_core.cc", "sherpa.cc"],
-    hdrs = ["bot_core.h"],
+    name = "config",
+    srcs = ["config.cc"],
+    hdrs = ["config.h"],
+    copts = COPTS,
     visibility = ["//visibility:public"],
     deps = [
         ":chatbot_lib",
+        "@nlohmann_json//:json",
+        "@yaml-cpp//:yaml-cpp",
+    ],
+)
+
+# ── AI/audio client interfaces & implementations ─────────────────────────────
+
+cc_library(
+    name = "clients",
+    srcs = [
+        "ollama.cc",
+        "sherpa.cc",
+        "wyoming.cc",
+    ],
+    hdrs = ["clients.h"],
+    copts = COPTS,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":config",
         "@abseil-cpp//absl/log",
         "@cpp-httplib//:httplib",
         "@nlohmann_json//:json",
-        "@pjsip",
         "@sherpa_onnx",
-        "@yaml-cpp//:yaml-cpp",
+    ],
+)
+
+# ── Per-call Session pipeline, cues, and Warmup (no PJSIP dependency) ────────
+
+cc_library(
+    name = "session",
+    srcs = ["session.cc"],
+    hdrs = ["session.h"],
+    copts = COPTS,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":clients",
+        ":config",
+        "@abseil-cpp//absl/log",
+        "@cpp-httplib//:httplib",
+        "@nlohmann_json//:json",
+    ],
+)
+
+# ── PJSIP glue ───────────────────────────────────────────────────────────────
+
+cc_library(
+    name = "sip",
+    srcs = ["sip.cc"],
+    hdrs = ["sip.h"],
+    copts = COPTS,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":config",
+        ":session",
+        "@abseil-cpp//absl/log",
+        "@pjsip",
     ],
 )
 
@@ -39,6 +90,7 @@ cc_library(
 cc_binary(
     name = "sloperator",
     srcs = ["main.cc"],
+    copts = COPTS,
     linkopts = [
         "-ldl",
         "-lpthread",
@@ -47,7 +99,9 @@ cc_binary(
     ],
     visibility = ["//visibility:public"],
     deps = [
-        ":bot_core",
+        ":config",
+        ":session",
+        ":sip",
         "@abseil-cpp//absl/flags:flag",
         "@abseil-cpp//absl/flags:parse",
         "@abseil-cpp//absl/flags:usage",
@@ -55,7 +109,6 @@ cc_binary(
         "@abseil-cpp//absl/log:globals",
         "@abseil-cpp//absl/log:initialize",
         "@pjsip",
-        "@yaml-cpp//:yaml-cpp",
     ],
 )
 
@@ -99,6 +152,7 @@ oci_image(
     entrypoint = ["/usr/local/bin/sloperator"],
     env = {"LD_LIBRARY_PATH": "/usr/local/lib"},
     exposed_ports = ["5060/udp"],
+    labels = {"org.opencontainers.image.source": "https://github.com/kleinpa/sloperator"},
     tars = [":models_layer", ":libs_layer", ":sloperator_layer"],
 )
 

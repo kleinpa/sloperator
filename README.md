@@ -41,8 +41,8 @@ Flags: `--config_file`, `--port` (5060), `--public_addr`, and `--whisper`,
 the effective config (defaults + file + flags) and exits. Put machine-specific Bazel
 settings (proxy, registry mirror) in `user.bazelrc`.
 
-The image's glibc comes from Debian 12, so build it on a host with glibc ≤ 2.36
-(as CI does on ubuntu-22.04).
+The image's glibc comes from Debian 13, so build it on a host with glibc ≤ 2.41
+(as CI does on ubuntu-24.04).
 
 ## Config
 

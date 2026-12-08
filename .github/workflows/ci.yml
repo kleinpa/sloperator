@@ -4,17 +4,25 @@ on:
   push:
     branches:
       - main
+      - "renovate/**"
   pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 
 jobs:
   test:
     name: Test (Bazel)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install build dependencies
         run: |
@@ -25,18 +33,20 @@ jobs:
             libssl-dev
 
       - name: Set up Bazel
-        uses: bazel-contrib/setup-bazel@0.14.0
+        uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}-build
           repository-cache: true
 
-      - name: Run unit tests
-        run: bazel test -c opt //tests:all --test_output=errors
+      - name: Run unit tests and verify image build
+        run: |
+          bazel test -c opt //tests:all --test_output=errors
+          bazel build -c opt //:image
 
   publish:
     name: Push container image
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     needs: [test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
@@ -44,7 +54,7 @@ jobs:
       packages: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install build dependencies
         run: |
@@ -55,14 +65,14 @@ jobs:
             libssl-dev
 
       - name: Set up Bazel
-        uses: bazel-contrib/setup-bazel@0.14.0
+        uses: bazel-contrib/setup-bazel@0.19.2
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}-build
           repository-cache: true
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

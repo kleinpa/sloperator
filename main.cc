@@ -1,7 +1,6 @@
 // main.cc — flags + config, warm up services, then run the PJSIP event loop.
 
-#include <yaml-cpp/yaml.h>
-
+#include <atomic>
 #include <csignal>
 #include <fstream>
 #include <iostream>
@@ -13,7 +12,9 @@
 #include "absl/log/globals.h"
 #include "absl/log/initialize.h"
 #include "absl/log/log.h"
-#include "bot_core.h"
+#include "config.h"
+#include "session.h"
+#include "sip.h"
 
 ABSL_FLAG(std::string, config_file, "", "YAML config (see bot_config.yaml)");
 ABSL_FLAG(std::string, whisper, "", "Wyoming STT host:port (overrides config)");
@@ -29,39 +30,53 @@ static std::atomic_bool g_running{true};
 int main(int argc, char* argv[]) {
   for (int s : {SIGINT, SIGTERM}) std::signal(s, [](int) { g_running = false; });
   std::signal(SIGPIPE, SIG_IGN);
-  absl::SetProgramUsageMessage("SIP voice bot: Whisper STT + Ollama LLM + Piper TTS.");
+  absl::SetProgramUsageMessage("sloperator: SIP voice receptionist (sherpa-onnx/Wyoming + Ollama).");
   absl::ParseCommandLine(argc, argv);
   absl::SetStderrThreshold(absl::LogSeverityAtLeast::kInfo);
   absl::InitializeLog();
 
+  Config cfg;
   if (auto f = absl::GetFlag(FLAGS_config_file); !f.empty()) {
+    std::ifstream in(f);
+    if (!in.is_open()) LOG(FATAL) << "[config] cannot open " << f;
     std::stringstream ss;
-    ss << std::ifstream(f).rdbuf();
-    try { for (auto& k : LoadConfig(ss.str())) LOG(WARNING) << "[config] unknown key: " << k; }
-    catch (const YAML::Exception& e) { LOG(FATAL) << "[config] " << f << ": " << e.what(); }
+    ss << in.rdbuf();
+    try {
+      for (auto& k : LoadConfig(cfg, ss.str())) LOG(WARNING) << "[config] unknown key: " << k;
+    } catch (const std::exception& e) {
+      LOG(FATAL) << "[config] " << f << ": " << e.what();
+    }
   }
   for (auto [flag, v] : std::initializer_list<std::pair<absl::Flag<std::string>*, std::string*>>{
-           {&FLAGS_whisper, &g_cfg.whisper}, {&FLAGS_ollama, &g_cfg.ollama},
-                         {&FLAGS_piper, &g_cfg.piper}, {&FLAGS_pbx, &g_cfg.pbx}})
+           {&FLAGS_whisper, &cfg.whisper},
+           {&FLAGS_ollama, &cfg.ollama},
+           {&FLAGS_piper, &cfg.piper},
+           {&FLAGS_pbx, &cfg.pbx}}) {
     if (auto s = absl::GetFlag(*flag); !s.empty()) *v = s;
+  }
 
-  if (absl::GetFlag(FLAGS_print_config)) return std::cout << DumpConfig() << "\n", 0;
-  LOG(INFO) << "stt=" << g_cfg.whisper << " llm=" << g_cfg.ollama << " (" << g_cfg.model
-            << ") tts=" << g_cfg.piper;
-  Warmup();  // before SIP opens: no cold first call, greeting ready
+  if (auto err = ValidateConfig(cfg, PJSUA_MAX_CALLS - 1); !err.empty()) {
+    LOG(FATAL) << "[config] " << err;
+  }
+  if (absl::GetFlag(FLAGS_print_config)) return std::cout << DumpConfig(cfg) << "\n", 0;
+
+  LOG(INFO) << "stt=" << (cfg.stt_model.empty() ? cfg.whisper : cfg.stt_model)
+            << " llm=" << cfg.ollama << " (" << cfg.model << ")"
+            << " tts=" << (cfg.tts_model.empty() ? cfg.piper : cfg.tts_model);
+
+  auto warmup = Warmup(cfg);  // before SIP opens: no cold first call, greeting ready
 
   pj::Endpoint ep;
   try {
     ep.libCreate();
-    pj::EpConfig cfg;
+    pj::EpConfig ep_cfg;
     // pjsua lets every call through so onIncomingCall can refuse past max_calls itself.
-    if (g_cfg.max_calls > PJSUA_MAX_CALLS - 1) LOG(FATAL) << "[config] max_calls > " << PJSUA_MAX_CALLS - 1;
-    cfg.uaConfig.maxCalls = PJSUA_MAX_CALLS;
-    cfg.logConfig.level = cfg.logConfig.consoleLevel = 3;
-    cfg.medConfig.clockRate = cfg.medConfig.sndClockRate = kAudioRate;
-    cfg.medConfig.noVad = true;
-    cfg.medConfig.ecTailLen = 0;
-    ep.libInit(cfg);
+    ep_cfg.uaConfig.maxCalls = PJSUA_MAX_CALLS;
+    ep_cfg.logConfig.level = ep_cfg.logConfig.consoleLevel = 3;
+    ep_cfg.medConfig.clockRate = ep_cfg.medConfig.sndClockRate = kAudioRate;
+    ep_cfg.medConfig.noVad = true;
+    ep_cfg.medConfig.ecTailLen = 0;
+    ep.libInit(ep_cfg);
 
     pj::TransportConfig tc;
     tc.port = absl::GetFlag(FLAGS_port);
@@ -77,13 +92,19 @@ int main(int argc, char* argv[]) {
 
     pj::AccountConfig ac;
     ac.idUri = "sip:bot@0.0.0.0";
-    BotAccount account;
+    BotAccount account(cfg, warmup->greeting_pcm);
     account.create(ac);
     LOG(INFO) << "listening on UDP " << tc.port;
     while (g_running) ep.libHandleEvents(100);
+
+    warmup->Stop();
+    ep.hangupAllCalls();
+    ep.libHandleEvents(200);
     account.shutdown();
+    account.DrainCleanup();
     ep.libDestroy();
   } catch (pj::Error& e) {
+    warmup->Stop();
     LOG(FATAL) << e.info();
   }
 }

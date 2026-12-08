@@ -1,0 +1,15 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>kleinpa/renovate-config"
+  ],
+  "packageRules": [
+    {
+      "description": "sherpa-onnx 2.0 removed bundled espeak-ng needed by Piper/Kokoro",
+      "matchPackageNames": [
+        "/sherpa[-_]onnx/"
+      ],
+      "allowedVersions": "<2.0.0"
+    }
+  ]
+}

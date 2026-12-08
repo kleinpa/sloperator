@@ -1,30 +1,45 @@
 load("@rules_cc//cc:defs.bzl", "cc_test")
 
+COPTS = ["-Wall", "-Wextra"]
+
 cc_test(
     name = "test_chatbot",
+    size = "small",
     srcs = ["test_chatbot.cc"],
+    copts = COPTS,
     deps = [
         "//:chatbot_lib",
         "@googletest//:gtest_main",
     ],
 )
 
-# End-to-end test: pipeline tests (no network) + SIP answer test (optional).
+# Fast unit tests for Config, BuildCues, OllamaClient, and Wyoming clients (no PJSIP, no models).
+cc_test(
+    name = "test_clients",
+    size = "small",
+    srcs = ["test_clients.cc"],
+    copts = COPTS,
+    data = ["//:bot_config.yaml"],
+    env = {
+        "BOT_CONFIG": "$(rlocationpath //:bot_config.yaml)",
+    },
+    deps = [
+        "//:clients",
+        "//:config",
+        "//:session",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# End-to-end test: pipeline tests (no network) + SIP answer test.
 #
-# PipelineTest: injects fake Services into Session directly — runs always.
-# SipAnswerTest: launches sloperator as a subprocess — skipped unless
-#   SLOPERATOR_BIN is set (or the binary is found in TEST_SRCDIR/_main/).
-#
-# Run with:
-#   bazel test //tests:test_e2e_sip
-#
-# exclusive: binds fixed localhost ports for SipAnswerTest.
+# exclusive: binds fixed localhost ports for SipTest.
 # local: needs fork/exec for the subprocess test.
 cc_test(
     name = "test_e2e_sip",
     srcs = ["test_e2e_sip.cc"],
+    copts = COPTS,
     data = [
-        "//:bot_config.yaml",
         "//:sloperator",
         "@moonshine_base_en//:model",
         "@moonshine_base_en//:tokens.txt",
@@ -33,20 +48,22 @@ cc_test(
         "@silero_vad//file",
     ],
     env = {
-        "BOT_CONFIG": "$(rlocationpath //:bot_config.yaml)",
         "STT_MODEL": "$(rlocationpath @moonshine_base_en//:tokens.txt)",
         "TTS_MODEL": "$(rlocationpath @piper_lessac//:tokens.txt)",
         "VAD_MODEL": "$(rlocationpath @silero_vad//file)",
     },
-    tags = ["exclusive", "local"],
     linkopts = [
         "-ldl",
         "-lpthread",
         "-lm",
         "-lrt",
     ],
+    tags = ["exclusive", "local"],
     deps = [
-        "//:bot_core",
+        "//:clients",
+        "//:config",
+        "//:session",
+        "//:sip",
         "@googletest//:gtest_main",
     ],
 )
@@ -54,7 +71,9 @@ cc_test(
 # In-process models (sherpa-onnx) against real model files.
 cc_test(
     name = "test_sherpa",
+    size = "small",
     srcs = ["test_sherpa.cc"],
+    copts = COPTS,
     data = [
         "@moonshine_base_en//:model",
         "@moonshine_base_en//:test_wavs/0.wav",
@@ -72,7 +91,8 @@ cc_test(
         "SPEECH_WAV": "$(rlocationpath @silero_vad_wav//file)",
     },
     deps = [
-        "//:bot_core",
+        "//:clients",
+        "//:config",
         "@googletest//:gtest_main",
     ],
 )
@@ -82,6 +102,7 @@ cc_test(
     name = "test_sherpa_parakeet",
     srcs = ["test_sherpa.cc"],
     args = ["--gtest_filter=SherpaAsr.*"],
+    copts = COPTS,
     data = [
         "@moonshine_base_en//:test_wavs/0.wav",
         "@parakeet_tdt_v2//:model",
@@ -93,7 +114,8 @@ cc_test(
     },
     tags = ["manual"],
     deps = [
-        "//:bot_core",
+        "//:clients",
+        "//:config",
         "@googletest//:gtest_main",
     ],
 )
@@ -103,6 +125,7 @@ cc_test(
     name = "test_sherpa_kokoro",
     srcs = ["test_sherpa.cc"],
     args = ["--gtest_filter=SherpaTts.*"],
+    copts = COPTS,
     data = [
         "@kokoro_en//:model",
         "@kokoro_en//:tokens.txt",
@@ -115,7 +138,8 @@ cc_test(
     },
     tags = ["manual"],
     deps = [
-        "//:bot_core",
+        "//:clients",
+        "//:config",
         "@googletest//:gtest_main",
     ],
 )

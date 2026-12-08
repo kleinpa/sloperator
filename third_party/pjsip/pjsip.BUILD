@@ -11,7 +11,7 @@ filegroup(
 # What we keep vs remove:
 #   KEEP    G.722 wideband (16 kHz)  — the only codec used (payload type 9)
 #   KEEP    pjmedia conference bridge + custom AudioMediaPort
-#   KEEP    null audio device  — modem-server calls setNullDev(); no ALSA needed
+#   KEEP    null audio device  — sloperator calls setNullDev(); no ALSA needed
 #   REMOVE  ALSA / PortAudio   — --disable-sound → no libasound2 runtime dep
 #   REMOVE  Speex AEC          -- we set ecTailLen = 0, so no echo canceller
 #   REMOVE  GSM / Speex / iLBC / L16 / G.711 / G.722.1 codecs
@@ -80,7 +80,7 @@ configure_make(
     postfix_script = "cp $$BUILD_TMPDIR/third_party/lib/*.a $$INSTALLDIR/lib/ && " +
                      "for f in $$INSTALLDIR/lib/lib*-*-linux-gnu.a; do mv $$f $${f%-*-*-linux-gnu.a}.a; done",
     out_static_libs = [
-        # pjsua2 C++ wrapper (needed by main.cpp and modem_client.cpp)
+        # pjsua2 C++ wrapper (needed by main.cc and sip.cc)
         "libpjsua2.a",
         # pjsua C API
         "libpjsua.a",
@@ -104,9 +104,9 @@ configure_make(
         "libresample.a",
         "libwebrtc.a",
     ],
-    # No -lasound: --disable-sound means modem-server has no ALSA runtime dep.
+    # No -lasound: --disable-sound means sloperator has no ALSA runtime dep.
     # @libuuid//:libuuid is listed here so it propagates transitively to any
-    # cc_binary (e.g. modem-server) that links against pjsip. libpj uses
+    # cc_binary (e.g. sloperator) that links against pjsip. libpj uses
     # uuid_generate/uuid_unparse from libuuid when the system uuid-dev is
     # present during configure; the Bazel dep satisfies those symbols at link
     # time without requiring a system libuuid.so at runtime.

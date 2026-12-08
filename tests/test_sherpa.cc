@@ -4,7 +4,8 @@
 
 #include <filesystem>
 
-#include "bot_core.h"
+#include "clients.h"
+#include "config.h"
 
 static std::string Runfile(const char* env) { return std::string(getenv("TEST_SRCDIR")) + "/" + getenv(env); }
 
@@ -28,21 +29,19 @@ TEST(SileroVad, FindsSpeechIgnoresTones) {
   p.model = Runfile("VAD_MODEL");
   EXPECT_GE(Utterances(*MakeSileroVad(p), ReadWav(Runfile("SPEECH_WAV"))), 3);
   EXPECT_EQ(Utterances(*MakeSileroVad(p), Tone(2000)), 0);
-  g_cfg = {};  // energy VAD, for contrast: a tone opens a turn
-  EXPECT_EQ(Utterances(*MakeVad(), Tone(2000)), 1);
+  Config cfg;  // energy VAD, for contrast: a tone opens a turn
+  EXPECT_EQ(Utterances(*MakeVad(cfg), Tone(2000)), 1);
 }
 
 static std::string Dir(const char* env) { return std::filesystem::path(Runfile(env)).parent_path(); }
 
 TEST(SherpaAsr, TranscribesSpeech) {  // JFK clip
-  g_cfg = {};
   auto t = MakeSherpaAsr(Dir("STT_MODEL"))->Transcribe(ReadWav(Runfile("STT_WAV")));
   EXPECT_EQ(t, "Ask not what your country can do for you. Ask what you can do for your country.");
 }
 
 // TTS → STT loopback: what we say must be understood by what we hear with.
 TEST(SherpaTts, SpeechIsIntelligible) {
-  g_cfg = {};
   auto pcm = MakeSherpaTts(Dir("TTS_MODEL"))->Synthesize("Please transfer me to the sales team.");
   EXPECT_GT(pcm.size(), size_t(kAudioRate));  // >1 s at 16 kHz: right rate, not truncated
   EXPECT_LT(pcm.size(), size_t(4 * kAudioRate));
