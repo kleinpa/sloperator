@@ -29,7 +29,7 @@ static std::vector<std::pair<std::string, Field>> Fields(Config& c) {
           {"transfer_intro", &c.transfer_intro}, {"transfer_say", &c.transfer_say}, {"cues", &c.cues},
           {"keep_alive", &c.keep_alive}, {"llm_timeout_s", &c.llm_timeout_s},
           {"service_timeout_s", &c.service_timeout_s}, {"chunk_first_words", &c.chunk_first_words},
-          {"chunk_words", &c.chunk_words}, {"cue_db", &c.cue_db}};
+          {"chunk_words", &c.chunk_words}, {"cue_db", &c.cue_db}, {"max_call_s", &c.max_call_s}};
 }
 
 static json::json_pointer Ptr(std::string k) {
@@ -114,6 +114,7 @@ std::string ValidateConfig(const Config& cfg, int max_calls_limit) {
   if (cfg.threads < 1) return "threads must be >= 1";
   if (cfg.llm_timeout_s < 1) return "llm_timeout_s must be >= 1";
   if (cfg.service_timeout_s < 1) return "service_timeout_s must be >= 1";
+  if (cfg.max_call_s < 0) return "max_call_s must be >= 0";
   if (cfg.history_turns < 0) return "history_turns must be >= 0";
   return "";
 }

@@ -28,6 +28,7 @@ struct Config {
   nlohmann::json think;            // null = don't send
   nlohmann::json keep_alive = -1;  // Ollama: -1 = never unload
   int llm_timeout_s = 120, service_timeout_s = 30;
+  int max_call_s = 600;            // hang up after this long; 0 = never
   bool cues = true;                // chimes and thinking beeps
   double cue_db = -6;              // cue loudness relative to speech (tts_rms)
   int chunk_first_words = 0, chunk_words = 0;  // >0: TTS may break at , ; : (sooner, choppier)

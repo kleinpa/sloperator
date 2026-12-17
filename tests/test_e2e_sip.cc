@@ -591,3 +591,13 @@ TEST_F(SipTest, PastMaxCallsIsBusyUntilASlotFrees) {
   first->hangup(bye);
   EXPECT_TRUE(Dial(b)) << "slot not freed after hangup";
 }
+
+// Two bots conferenced together would otherwise talk (and burn CPU) forever.
+TEST_F(SipTest, HangsUpAtMaxCallDuration) {
+  Launch("max_call_s: 2\nvad: {threshold: 300}\n");
+  CallerPort port;
+  auto* call = Dial(port);
+  ASSERT_TRUE(call);
+  EXPECT_FALSE(Pump(1s, [&] { return call->code.load(); })) << "hung up early";
+  EXPECT_TRUE(Pump(5s, [&] { return call->code.load(); })) << "call outlived max_call_s";
+}

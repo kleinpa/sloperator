@@ -125,6 +125,27 @@ void BotAccount::DrainCleanup() {
   }
 }
 
+namespace {
+
+// Runs on a PJSIP worker. Matches the SIP Call-ID because pjsua reuses call slots.
+struct CallDeadline {
+  int id;
+  std::string sip_id;
+  int max_call_s;
+};
+
+void HangupAtDeadline(void* p) {
+  std::unique_ptr<CallDeadline> d(static_cast<CallDeadline*>(p));
+  pjsua_call_info i;
+  if (pjsua_call_get_info(d->id, &i) != PJ_SUCCESS || pj_strcmp2(&i.call_id, d->sip_id.c_str()))
+    return;
+  LOG(WARNING) << std::string(i.remote_info.ptr, i.remote_info.slen)
+               << " [call] hanging up: max_call_s=" << d->max_call_s;
+  pjsua_call_hangup(d->id, 0, nullptr, nullptr);
+}
+
+}  // namespace
+
 void BotAccount::onIncomingCall(pj::OnIncomingCallParam& prm) {
   LOG(INFO) << "[call] incoming from " << prm.rdata.srcAddress;
   auto* c = new BotCall(*this, prm.callId);
@@ -137,8 +158,16 @@ void BotAccount::onIncomingCall(pj::OnIncomingCallParam& prm) {
       c->hangup(op);
       return;
     }
+    std::string sip_id = c->getInfo().callIdString;
     op.statusCode = PJSIP_SC_OK;
     c->answer(op);
+    if (cfg_.max_call_s > 0) {
+      auto* d = new CallDeadline{prm.callId, std::move(sip_id), cfg_.max_call_s};
+      if (pjsua_schedule_timer2(HangupAtDeadline, d, unsigned(cfg_.max_call_s) * 1000u) != PJ_SUCCESS) {
+        LOG(ERROR) << "[call] failed to schedule max_call_s timer";
+        delete d;
+      }
+    }
   } catch (pj::Error& e) {
     LOG(ERROR) << "[call] answer/hangup failed: " << e.info();
     delete c;

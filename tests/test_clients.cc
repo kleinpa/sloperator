@@ -59,6 +59,9 @@ TEST(Config, RejectsWrongTypesAndInvalidBounds) {
   bad = {};
   bad.tts_varispeed = 0;
   EXPECT_FALSE(ValidateConfig(bad).empty());
+  bad = {};
+  bad.max_call_s = -1;
+  EXPECT_FALSE(ValidateConfig(bad).empty());
   EXPECT_TRUE(ValidateConfig(Config{}).empty());
 }
 

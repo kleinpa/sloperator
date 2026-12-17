@@ -20,6 +20,7 @@ model: qwen3:4b-instruct
 # llm_timeout_s: 120               # Ollama read timeout
 # service_timeout_s: 30            # Wyoming STT/TTS socket timeout
 # max_calls: 4                     # concurrent calls; more get 486 Busy Here. Match OLLAMA_NUM_PARALLEL
+# max_call_s: 600                  # hang up after this long (bots can call bots); 0 = never
 # history_turns: 8                 # turns of history sent to the LLM
 # tts_rms: 4000                    # speech loudness (~-18 dBFS)
 # chunk_first_words: 0             # >0: first TTS chunk may break at , ; : after N words
